@@ -112,11 +112,7 @@
                     combinations = m.SubjectCombinations ?? "A00, A01, D01",
                     score2025 = m.Score2025 ?? 19.0,
                     quota = m.Quota ?? 0
-                }),
-                new JsonSerializerOptions
-                {
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }));
+                })));
 
             const combos = {
                 A00: ['sMath', 'sPhys', 'sChem'],

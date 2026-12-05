@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -15,13 +16,26 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<Program>(optional: true);
 
 // ---- Database ----
-// MySQL is the database provider for this project (Pomelo). The connection string in
-// appsettings.json (or user-secrets) points at a MySQL server; there is no
-// zero-config file-based fallback anymore.
-var connString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Server=localhost;Port=3306;Database=VIUUniversityDB;Uid=root;Pwd=;";
+// MySQL (Pomelo). Connection string must be supplied via configuration
+// (appsettings.Development.json, user-secrets, or environment variable
+// ConnectionStrings__DefaultConnection). No hardcoded production fallback.
+var connString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connString))
+{
+    if (builder.Environment.IsDevelopment())
+    {
+        connString = "Server=localhost;Port=3306;Database=VIUUniversityDB;Uid=root;Pwd=;";
+    }
+    else
+    {
+        throw new InvalidOperationException(
+            "Missing ConnectionStrings:DefaultConnection. Configure it via environment variable ConnectionStrings__DefaultConnection.");
+    }
+}
+
+var mySqlVersion = new MySqlServerVersion(new Version(8, 0, 36));
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseMySql(connString, new MySqlServerVersion(new Version(8, 0, 36))));
+    options.UseMySql(connString, mySqlVersion));
 
 // ---- Identity (Authentication + Authorization) ----
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
@@ -70,6 +84,48 @@ builder.Services.AddAuthorization(options =>
         IdentityConstants.ApplicationScheme)
         .RequireAuthenticatedUser()
         .Build();
+});
+
+// ---- Forwarded headers (reverse proxy / hosting) ----
+// Required so HTTPS redirection, HSTS, cookies, and client IP work correctly behind Nginx/Apache/Docker proxy.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+
+    var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>();
+    var knownNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? Array.Empty<string>();
+    var trustContainerProxy = builder.Configuration.GetValue("ForwardedHeaders:TrustContainerProxy", false);
+
+    foreach (var proxy in knownProxies)
+    {
+        if (System.Net.IPAddress.TryParse(proxy, out var ip))
+            options.KnownProxies.Add(ip);
+    }
+
+    foreach (var network in knownNetworks)
+    {
+        // Expected format: "10.0.0.0/8" or "172.16.0.0/12"
+        var parts = network.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 2
+            && System.Net.IPAddress.TryParse(parts[0], out var prefix)
+            && int.TryParse(parts[1], out var prefixLength))
+        {
+            var maxPrefix = prefix.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128;
+            if (prefixLength >= 0 && prefixLength <= maxPrefix)
+            {
+                options.KnownIPNetworks.Add(new System.Net.IPNetwork(prefix, prefixLength));
+            }
+        }
+    }
+
+    // Clear defaults only when explicitly asked to trust a container/proxy and no explicit list is configured.
+    var hasExplicitConfig = options.KnownProxies.Count > 0 || options.KnownIPNetworks.Count > 0;
+    if (trustContainerProxy && !hasExplicitConfig)
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    }
 });
 
 // ---- Rate limiting ----
@@ -147,6 +203,7 @@ if (string.IsNullOrWhiteSpace(chatOptions.ApiKey))
     }
 }
 
+
 // Gemini convenience: map provider "gemini" to the OpenAI-compatible endpoint.
 if (chatOptions.Provider.Equals("gemini", StringComparison.OrdinalIgnoreCase))
 {
@@ -204,7 +261,53 @@ else
 // ---- MVC + Areas (Admin CMS) ----
 builder.Services.AddControllersWithViews();
 
+// Hosting platforms (Docker/Render/Railway) often inject PORT; respect it outside Development.
+var portEnv = Environment.GetEnvironmentVariable("PORT");
+if (!builder.Environment.IsDevelopment()
+    && !string.IsNullOrWhiteSpace(portEnv)
+    && int.TryParse(portEnv, out var port)
+    && port is > 0 and <= 65535)
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
+
 var app = builder.Build();
+
+// Must run before other middleware so scheme/client IP are corrected behind a reverse proxy.
+app.UseForwardedHeaders();
+
+// Basic security headers for all responses.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["X-Frame-Options"] = "SAMEORIGIN";
+        headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+
+        if (!headers.ContainsKey("Content-Security-Policy"))
+        {
+            headers["Content-Security-Policy"] =
+                "default-src 'self'; " +
+                "base-uri 'self'; " +
+                "object-src 'none'; " +
+                "frame-ancestors 'self'; " +
+                "img-src 'self' data: https:; " +
+                "media-src 'self' https:; " +
+                "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
+                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; " +
+                "connect-src 'self' https:; " +
+                "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://docs.google.com";
+        }
+
+        return Task.CompletedTask;
+    });
+
+    await next();
+});
 
 // ---- Database migration + seed ----
 using (var scope = app.Services.CreateScope())
@@ -220,6 +323,9 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
+
+// Ensure upload directory exists (mount a persistent volume here in production).
+Directory.CreateDirectory(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "uploads"));
 
 // HEAD has to be answered by the GET route. MVC declares [HttpGet] routes only, so
 // without this a HEAD request matches no endpoint and is reported as 405 - which breaks

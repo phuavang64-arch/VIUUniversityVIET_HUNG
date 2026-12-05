@@ -29,3 +29,26 @@ Thumbs.db
 
 # Local tooling
 .aider*
+# Backups / temp files
+*.bak
+*.backup
+*.old
+*.orig
+*.tmp
+*.temp
+*.log
+*.swp
+*~
+
+# Secrets / certificates
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Build/publish output
+publish/
+out/
+TestResults/

@@ -91,8 +91,12 @@ namespace VIUUniversity.Services.Chat
             // Giữ lịch sử hội thoại gần nhất để duy trì ngữ cảnh trò chuyện mượt mà như ChatGPT.
             foreach (var turn in history.TakeLast(10))
             {
-                if (turn.Role is "user" or "assistant")
+                if (turn is not null
+                    && turn.Role is "user" or "assistant"
+                    && !string.IsNullOrWhiteSpace(turn.Content))
+                {
                     turns.Add(new ChatTurn(turn.Role, turn.Content[..Math.Min(turn.Content.Length, 1500)]));
+                }
             }
 
             var userPrompt = BuildUserTurn(question, knowledge.Text);

@@ -41,9 +41,14 @@ namespace VIUUniversity.Services
 
         public async Task<bool> SubmitLeadAsync(AdmissionLead lead)
         {
+            // Prevent overposting of server-controlled fields from public forms.
+            lead.Id = 0;
             lead.CreatedAt = DateTime.UtcNow;
+            lead.UpdatedAt = null;
             lead.IsActive = true;
             lead.IsDeleted = false;
+            lead.IsProcessed = false;
+
             _db.AdmissionLeads.Add(lead);
             var result = await _db.SaveChangesAsync();
             return result > 0;
@@ -51,9 +56,14 @@ namespace VIUUniversity.Services
 
         public async Task<bool> SubmitContactMessageAsync(ContactMessage message)
         {
+            // Prevent overposting of server-controlled fields from public forms.
+            message.Id = 0;
             message.CreatedAt = DateTime.UtcNow;
+            message.UpdatedAt = null;
             message.IsActive = true;
             message.IsDeleted = false;
+            message.IsRead = false;
+
             _db.ContactMessages.Add(message);
             var result = await _db.SaveChangesAsync();
             return result > 0;

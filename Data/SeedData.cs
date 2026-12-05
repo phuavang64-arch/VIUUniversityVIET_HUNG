@@ -108,8 +108,8 @@ namespace VIUUniversity.Data
             var admin = await userManager.FindByEmailAsync(adminEmail);
             if (admin == null)
             {
-                // No hardcoded default password. This used to fall back to "Admin@123456"
-                // which was also documented in the README, i.e. published in the repository.
+                // No hardcoded default password. A published default password in source/docs
+                // is a security risk, so the password must come from config or be generated for dev.
                 var adminPassword = config["SeedAdmin:Password"];
 
                 if (string.IsNullOrWhiteSpace(adminPassword))
@@ -119,7 +119,7 @@ namespace VIUUniversity.Data
                         throw new InvalidOperationException(
                             "Chưa cấu hình SeedAdmin:Password. Hãy đặt bằng user-secrets hoặc biến môi trường " +
                             "trước khi khởi động ở môi trường thật: " +
-                            "dotnet user-secrets set \"SeedAdmin:Password\" \"<mật-kh�u-mạnh>\"");
+                            "dotnet user-secrets set \"SeedAdmin:Password\" \"<mật-khẩu-mạnh>\"");
                     }
 
                     // Local development only: generate a usable password and print it once.

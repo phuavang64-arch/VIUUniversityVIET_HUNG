@@ -55,9 +55,20 @@ namespace VIUUniversity.Controllers
             if (request?.Message is null)
                 return BadRequest(new { error = "Thiếu nội dung câu hỏi." });
 
+            var message = request.Message.Trim();
+            if (message.Length == 0)
+                return BadRequest(new { error = "Thiếu nội dung câu hỏi." });
+
+            if (message.Length > 2000)
+                return BadRequest(new { error = "Câu hỏi quá dài. Vui lòng rút gọn dưới 2000 ký tự." });
+
+            var history = request.History ?? new List<ChatTurn>();
+            if (history.Count > 30)
+                return BadRequest(new { error = "Lịch sử hội thoại quá dài. Vui lòng bắt đầu phiên chat mới." });
+
             try
             {
-                var answer = await _chat.AskAsync(request.Message, request.History ?? new List<ChatTurn>(), ct);
+                var answer = await _chat.AskAsync(message, history, ct);
                 return Ok(JsonSerializer.SerializeToElement(answer, Json));
             }
             catch (OperationCanceledException)

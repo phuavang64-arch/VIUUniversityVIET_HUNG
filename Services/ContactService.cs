@@ -13,9 +13,13 @@ namespace VIUUniversity.Services
 
         public async Task SubmitContactMessageAsync(ContactMessage message)
         {
+            // Prevent overposting of server-controlled fields from public forms.
+            message.Id = 0;
             message.CreatedAt = DateTime.UtcNow;
+            message.UpdatedAt = null;
             message.IsActive = true;
             message.IsDeleted = false;
+            message.IsRead = false;
 
             _db.ContactMessages.Add(message);
             await _db.SaveChangesAsync();

@@ -11,8 +11,8 @@
       "port": 3306,
       "driver": "MySQL",
       "name": "VIUUniversity",
-      "database": "VIUuniversity",
-      "username": "VIUUniversity",
+      "database": "VIUUniversityDB",
+      "username": "root",
       "password": ""
     }
   ]

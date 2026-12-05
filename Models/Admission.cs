@@ -90,6 +90,7 @@ namespace VIUUniversity.Models
         [MaxLength(100)]
         public string? PreferredMethod { get; set; }
 
+        [MaxLength(2000)]
         public string? Message { get; set; }
 
         public bool IsProcessed { get; set; } = false;
